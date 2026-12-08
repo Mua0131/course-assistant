@@ -1,0 +1,4 @@
+interface:
+  display_name: "课程学习助手"
+  short_description: "检查学习通、智慧树和北工大课程进度，读取习题并协助连续播放与续学"
+  default_prompt: "用 $course-assistant 查看当前课程进度、未完成章节和可见习题。"
