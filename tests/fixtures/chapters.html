@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>章节回归页</title>
+<h1 class="courseName">模拟课程</h1>
+<progress value="2" max="6"></progress>
+<ul class="chapter-list">
+  <li class="chapter_item posCatalog_select">
+    <span class="catalog_name">第一节</span>
+    <span class="catalog_task"><i class="icon_yiwanc" title="已完成">✓</i></span>
+  </li>
+  <li class="chapter_item">
+    <span class="catalog_name">第二节</span>
+    <span class="catalog_task"><span class="catalog_points_yi">2</span></span>
+  </li>
+  <li class="chapter_item">
+    <span class="catalog_name">第三节</span>
+    <span title="已完成" style="display:none">✓</span>
+    <span class="catalog_points_yi">0</span>
+  </li>
+  <li class="chapter_item" data-completed="true">
+    <span class="catalog_name">复习</span>
+  </li>
+  <li class="chapter_item" data-completed="false">
+    <span class="catalog_name">复习</span>
+  </li>
+  <li class="chapter_item" data-status="completed">
+    <span class="catalog_name">标记冲突</span>
+    <span aria-label="未完成">○</span>
+  </li>
+  <li class="chapter_item">
+    <span class="catalog_name">父级章节</span>
+    <ul>
+      <li class="chapter_item" data-completed="true">
+        <span class="catalog_name">子级章节</span>
+      </li>
+    </ul>
+  </li>
+</ul>
+</html>

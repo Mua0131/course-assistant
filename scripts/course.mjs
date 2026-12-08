@@ -25,16 +25,28 @@ async function page(action,expected,platform){
   const text=(e,n=120)=>(e?.innerText||e?.getAttribute('aria-label')||e?.title||'').replace(/\s+/g,' ').trim().slice(0,n);
   const unique=a=>[...new Set(a.filter(Boolean))];
   const selectors={
-    '学习通':['.posCatalog_select,.catalog_active,.chapter_active','.posCatalog_li,.catalog_points_yi,.chapter_item,.catalog_task','.TiMu,.questionLi,.singleQuesId,.Zy_TItle'],
-    '智慧树':['.video-item.active,.current_play,.lessonItem.active','.video-item,.lessonItem,.lesson-item,.chapter-item','.subjectBox,.examPaper_subject,.topic-item,.questionBox'],
+    '学习通':['.posCatalog_select,.catalog_active,.chapter_active','.posCatalog_li,.chapter_item','.TiMu,.questionLi,.singleQuesId'],
+    '智慧树':['.video-item.active,.current_play,.lessonItem.active','.video-item,.lessonItem,.lesson-item,.chapter-item,li.video','.subjectBox,.examPaper_subject,.topic-item,.questionBox'],
     BJUT:['.lesson.active','.lesson,.course-item','.test-question']
   }[site];
   const [active,chapters,questions]=selectors;
   const current=text(all(active+',[aria-current="step"],[aria-current="page"],.chapter.active')[0]);
   const course=text(all('.courseName,.course-name,.course_title,h1')[0])||document.title.slice(0,120);
-  const items=unique(all(chapters+',.chapter-list li,[data-lesson-id]').map(e=>text(e)));
-  const groups=all(questions+',fieldset,[role=radiogroup],.question,.question-item');
-  const qs=groups.filter(g=>!groups.some(h=>h!==g&&g.contains(h)));
+  const questionSelector = questions + ',.question,.question-item';
+  const fieldsetSelector = questionSelector + ',fieldset';
+  const groupSelector = fieldsetSelector + ',[role=radiogroup]';
+  const headingSelector = site === '学习通' ? ',.Zy_TItle' : '';
+  const groups = all(groupSelector + headingSelector).filter(group => {
+    // Inner headings and answer groups belong to the surrounding question.
+    if (group.matches(questionSelector)) return true;
+    if (group.matches('fieldset')) {
+      const legend = group.querySelector(':scope > legend');
+      return (legend && visible(legend) && text(legend)) || !group.parentElement?.closest(questionSelector);
+    }
+    const ancestorSelector = group.matches('[role=radiogroup]') ? fieldsetSelector : groupSelector;
+    return !group.parentElement?.closest(ancestorSelector);
+  });
+  const qs = groups.filter(group => !groups.some(child => child !== group && group.contains(child)));
   const videos=all('video,audio');
   const controls=all('a,button,[role=button],.next,.next-btn,.nextButton,.nextChapter,.next_lesson,[title="下一节"]')
     .filter(e=>/^(下一节|下一讲|下一视频|下一个视频|下一小节|下一课时)$/.test(text(e))&&!e.matches(':disabled,[aria-disabled=true],.disabled'));
@@ -59,7 +71,56 @@ async function page(action,expected,platform){
   if(action==='questions')return {site,course,current,inaccessible,total:qs.length,questions:qs.slice(0,12).map(g=>({
     text:text(g,1100),options:unique([...g.querySelectorAll('label,li,.option,.answer_p,.answerBg')].filter(visible).map(e=>text(e,240))).slice(0,12),
     images:g.querySelectorAll('img,canvas,math').length}))};
-  if(action==='scan')return {...summary,progress:unique(all('progress,[role=progressbar],.progress-text,.study-progress,.progress-num').map(e=>e.tagName==='PROGRESS'?e.value+'/'+e.max:e.getAttribute('aria-valuenow')||text(e,50))),total:items.length,chapters:items.slice(0,40),questions:qs.length};
+  if (action === 'scan') {
+    const chapterSelector = chapters + ',.chapter-list li,[data-lesson-id]';
+    const titleSelector = '.catalog_name,.lesson-name,.lesson-title,.video-name';
+    const statusLabelSelector = '.chapter-status,.lesson-status,.study-status';
+    const completedIcon = { '学习通': '.icon_yiwanc', '智慧树': '.time_icofinish,.icon.finishProgress' }[site];
+    const pendingCount = site === '学习通' ? '.catalog_points_yi' : null;
+    const markerSelector = [
+      '[data-completed],[data-status],[title],[aria-label],img[alt]',
+      statusLabelSelector, completedIcon, pendingCount,
+    ].filter(Boolean).join(',');
+    const details = [];
+    for (const row of all(chapterSelector)) {
+      const name = [...row.querySelectorAll(titleSelector)]
+        .find(label => visible(label) && label.closest(chapterSelector) === row);
+      const title = text(name) || text(row);
+      if (!title) continue;
+
+      const markers = [row, ...row.querySelectorAll(markerSelector)]
+        .filter(marker => visible(marker) && marker.closest(chapterSelector) === row);
+      const evidence = new Set();
+      for (const marker of markers) {
+        const completed = marker.getAttribute('data-completed')?.trim().toLowerCase();
+        if (completed === 'true' || (completedIcon && marker.matches(completedIcon))) evidence.add('completed');
+        if (completed === 'false') evidence.add('incomplete');
+        if (pendingCount && marker.matches(pendingCount) && /^[1-9]\d*$/.test(text(marker))) {
+          evidence.add('incomplete');
+        }
+
+        const labels = ['data-status', 'title', 'aria-label', 'alt'].map(attr => marker.getAttribute(attr));
+        if (marker.matches(statusLabelSelector)) labels.push(text(marker));
+        for (const label of labels) {
+          const value = label?.trim().toLowerCase();
+          if (/^(completed?|finished|已完成|已学完|已看完|已观看完毕)$/.test(value)) evidence.add('completed');
+          if (/^(incomplete|unfinished|not[-_ ]started|in[-_ ]progress|未完成|尚未完成|待完成|未开始|进行中|学习中|未学完)$/.test(value)) {
+            evidence.add('incomplete');
+          }
+        }
+      }
+      // Conflicting or missing signals cannot establish a chapter's completion.
+      const status = evidence.size === 1 ? [...evidence][0] : 'unknown';
+      details.push({ title, status });
+    }
+    const items = unique(details.map(chapter => chapter.title));
+    const progress = unique(all('progress,[role=progressbar],.progress-text,.study-progress,.progress-num')
+      .map(e => e.tagName === 'PROGRESS' ? e.value + '/' + e.max : e.getAttribute('aria-valuenow') || text(e, 50)));
+    return {
+      ...summary, progress, total: items.length, chapters: items.slice(0, 40), questions: qs.length,
+      chapterTotal: details.length, chapterDetails: details.slice(0, 40),
+    };
+  }
   return summary;
 }
 async function run(){
